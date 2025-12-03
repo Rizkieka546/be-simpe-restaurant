@@ -1,132 +1,90 @@
-import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
+import User from "../models/User.js";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 
-const generateToken = (userId) => {
-  return jwt.sign({ userId }, process.env.JWT_SECRET || 'restaurant_secret', {
-    expiresIn: '7d'
-  });
-};
-
-// REGISTER FUNCTION
-export const register = async (req, res) => {
-  try {
-    const { name, username, password, role } = req.body;
-
-    // Validation
-    if (!name || !username || !password || !role) {
-      return res.status(400).json({ 
-        message: 'All fields are required: name, username, password, role' 
-      });
-    }
-
-    if (password.length < 6) {
-      return res.status(400).json({ 
-        message: 'Password must be at least 6 characters long' 
-      });
-    }
-
-    if (!['admin', 'kasir', 'kitchen'].includes(role)) {
-      return res.status(400).json({ 
-        message: 'Role must be: admin, kasir, or kitchen' 
-      });
-    }
-
-    // Check if user already exists
-    const existingUser = await User.findOne({ username });
-    if (existingUser) {
-      return res.status(400).json({ 
-        message: 'Username already exists' 
-      });
-    }
-
-    // Create new user
-    const user = new User({
-      name,
-      username: username.toLowerCase(),
-      password,
-      role
-    });
-
-    await user.save();
-
-    // Generate token
-    const token = generateToken(user._id);
-
-    res.status(201).json({
-      message: 'User registered successfully',
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        username: user.username,
-        role: user.role
-      }
-    });
-
-  } catch (error) {
-    console.error('Register error:', error);
-    res.status(500).json({ 
-      message: 'Server error during registration',
-      error: error.message 
-    });
-  }
-};
-
-// LOGIN FUNCTION (existing)
 export const login = async (req, res) => {
   try {
     const { username, password } = req.body;
 
-    // Validation
+    // Validate input
     if (!username || !password) {
-      return res.status(400).json({ 
-        message: 'Username and password are required' 
-      });
+      return res.status(400).json({ message: "username and password are required" });
     }
 
-    const user = await User.findOne({ username: username.toLowerCase() });
+    // Find user
+    const user = await User.findOne({ username });
     if (!user) {
-      return res.status(400).json({ message: 'Invalid credentials' });
+      return res.status(401).json({ message: "User not found" });
     }
 
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid credentials' });
+    // Compare password using model method OR fallback to bcrypt
+    const match = user.matchPassword
+      ? await user.matchPassword(password)
+      : await bcrypt.compare(password, user.password);
+
+    if (!match) {
+      return res.status(401).json({ message: "Invalid password" });
     }
 
-    const token = generateToken(user._id);
+    // Generate JWT
+    const token = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" }
+    );
 
     res.json({
-      message: 'Login successful',
+      message: "Login successful",
       token,
       user: {
         id: user._id,
-        name: user.name,
         username: user.username,
-        role: user.role
-      }
+        role: user.role,
+      },
     });
-  } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ 
-      message: 'Server error during login',
-      error: error.message 
-    });
+
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
 };
 
-// GET CURRENT USER (existing)
-export const getMe = async (req, res) => {
+
+export const register = async (req, res) => {
   try {
-    res.json({
+    const { username, password, role } = req.body;
+
+    // Validate input
+    if (!username || !password || !role) {
+      return res.status(400).json({ message: "username, password, and role are required" });
+    }
+
+    // Duplicate username
+    const existing = await User.findOne({ username });
+    if (existing) {
+      return res.status(400).json({ message: "Username already exists" });
+    }
+
+    // Create user (password hashing via model or controller)
+    const user = await User.create({ username, password, role });
+
+    // Generate JWT
+    const token = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" }
+    );
+
+    res.status(201).json({
+      message: "User registered successfully",
+      token,
       user: {
-        id: req.user._id,
-        name: req.user.name,
-        username: req.user.username,
-        role: req.user.role
-      }
+        id: user._id,
+        username: user.username,
+        role: user.role,
+      },
     });
-  } catch (error) {
-    res.status(500).json({ message: 'Server error' });
+
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
 };

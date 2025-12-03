@@ -1,136 +1,109 @@
-import Order from '../models/Order.js'
-
-const generateOrderNumber = async () => {
-    const date = new Date();
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-
-    const lastOrder = await Order.findOne({
-        orderNumber: new RegExp(`INV-${year}-${month}-`)
-    }).sort({ orderNumber: -1 });
-
-    let nextNumber = 1;
-    if (lastOrder && lastOrder.orderNumber) {
-        const lastNumber = parseInt(lastOrder.orderNumber.split('-').pop());
-        nextNumber = lastNumber + 1;
-    }
-
-    return `INV-${year}-${month}-${String(nextNumber).padStart(4, '0')}`;
-};
+import Order from '../models/Order.js';
+import Menu from '../models/Menu.js';
+import generateOrderNumber from '../utils/generateOrderNumber.js';
+import { getIO } from '../socketInstance.js';
 
 export const createOrder = async (req, res) => {
-    try {
-        const { customerName, tableNumber, items } = req.body;
-
-        const total = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-
-        const order = new Order({
-            orderNumber: await generateOrderNumber(),
-            customerName,
-            tableNumber,
-            cashierId: req.user._id,
-            items,
-            total
-        });
-
-        await order.save();
-        res.status(201).json(order);
-    } catch (error) {
-        res.status(500).json({ message: `Error creating order`, error: error.message })
-    }
-};
-
-export const getOrder = async (req, res) => {
-    try {
-        const { status } = req.query;
-
-        let filter = {};
-
-        if (status) {
-            filter.orderStatus = status;
-        }
-
-        const orders = await Order.find(filter)
-            .populate('cashierId', 'name')
-            .sort({ createdAt: -1 });
-
-        res.json(orders);
-    } catch (error) {
-        res.status(500).json({ message: 'Error fetching orders', error: error.message })
-    }
-};
-
-export const updateOrderItemStatus = async (req, res) => {
   try {
-    const { orderId, itemId } = req.params;
-    const { status } = req.body;
-
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
+    const { orderType, tableNumber, customerName, items } = req.body;
+    if (!orderType || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ message: 'orderType and items are required' });
+    }
+    if (!tableNumber && !customerName) {
+      return res.status(400).json({ message: 'Either tableNumber or customerName is required' });
     }
 
-    const item = order.items.id(itemId);
-    if (!item) {
-      return res.status(404).json({ message: 'Item not found' });
+    // validate items and snapshot price/name
+    const populatedItems = [];
+    let total = 0;
+    for (const it of items) {
+      const menu = await Menu.findById(it.menuId);
+      if (!menu) return res.status(400).json({ message: `Menu ${it.menuId} not found` });
+      if (!menu.isAvailable) return res.status(400).json({ message: `Menu ${menu.name} is not available` });
+
+      const qty = it.qty && it.qty > 0 ? it.qty : 1;
+      const price = menu.price;
+      populatedItems.push({
+        menuId: menu._id,
+        name: menu.name,
+        qty,
+        note: it.note || '',
+        price
+      });
+      total += price * qty;
     }
 
-    // Log status change
-    const statusLog = new OrderStatusLog({
-      orderId,
-      itemId,
-      changedBy: req.user._id,
-      from: item.status,
-      to: status
+    const orderNumber = await generateOrderNumber();
+
+    const order = await Order.create({
+      orderNumber,
+      orderType,
+      tableNumber: tableNumber || null,
+      customerName: customerName || null,
+      items: populatedItems,
+      total,
+      createdBy: req.user.id
     });
-    await statusLog.save();
 
-    // Update item status
-    item.status = status;
+    const io = getIO
+    io.emit('newOrder', order)
 
-    // Check if all items are done
-    const allDone = order.items.every(item => item.status === 'done');
-    if (allDone) {
-      order.orderStatus = 'done';
-    } else if (order.items.some(item => item.status === 'cooking')) {
-      order.orderStatus = 'cooking';
-    }
-
-    await order.save();
-    res.json(order);
-  } catch (error) {
-    res.status(500).json({ message: 'Error updating item status', error: error.message });
+    res.status(201).json(order);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
 };
 
-export const processPayment = async (req, res) => {
+export const listOrdersForKitchen = async (req, res) => {
   try {
-    const { orderId } = req.params;
-    const { amount, method } = req.body;
+    const orders = await Order.find({ status: { $in: ['pending', 'preparing'] } }).sort({ createdAt: 1 });
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
 
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return res.status(404).json({ message: 'Order not found' });
+export const listOrdersForCashier = async (req, res) => {
+  try {
+    const orders = await Order.find().sort({ createdAt: -1 }).limit(100);
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const updateOrderStatus = async (req, res) => {
+  try {
+    const { status } = req.body;
+    const { id } = req.params;
+
+    if (!['pending', 'preparing', 'ready', 'completed'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid status' });
     }
 
-    if (order.paymentStatus === 'paid') {
-      return res.status(400).json({ message: 'Order already paid' });
-    }
+    const order = await Order.findByIdAndUpdate(
+      id,
+      { status, ...(status === 'completed' ? { paidAt: new Date() } : {}) },
+      { new: true }
+    );
 
-    // Create payment record
-    const payment = new Payment({
-      orderId,
-      amount,
-      method
-    });
-    await payment.save();
+    if (!order) return res.status(404).json({ message: 'Order not found' });
 
-    // Update order status
-    order.paymentStatus = 'paid';
-    await order.save();
+    const io = getIO();
+    io.emit('orderStatusChanged', order)
 
-    res.json({ order, payment });
-  } catch (error) {
-    res.status(500).json({ message: 'Error processing payment', error: error.message });
+    res.json(order);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+export const getOrder = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Not found' });
+    res.json(order);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
 };
