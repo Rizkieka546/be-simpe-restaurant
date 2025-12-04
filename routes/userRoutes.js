@@ -5,18 +5,7 @@ import allowRoles from "../middleware/role.js";
 
 const router = express.Router();
 
-router.get(
-  "/",
-  auth,
-  allowRoles("admin"),
-  listUsers
-);
-
-router.post(
-  "/",
-  auth,
-  allowRoles("admin"),
-  createUser
-);
+router.get("/", auth, allowRoles("admin"), listUsers);
+router.post("/", auth, allowRoles("admin"), createUser);
 
 export default router;

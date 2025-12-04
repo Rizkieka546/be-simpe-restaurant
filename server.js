@@ -12,12 +12,14 @@ import userRoutes from "./routes/userRoutes.js";
 import menuRoutes from "./routes/menuRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import { setIO } from "./socketInstance.js";
+import cookieParser from "cookie-parser";
 
 dotenv.config();
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use(cookieParser());  
 
 const PORT = process.env.PORT || 5000;
 
@@ -29,9 +31,6 @@ app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/menu", menuRoutes);
 app.use("/api/orders", orderRoutes);
-
-// Health check
-app.get("/api/health", (req,res)=>res.json({ok:true}));
 
 // Socket
 const server = http.createServer(app);
