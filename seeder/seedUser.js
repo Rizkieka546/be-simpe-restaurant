@@ -17,18 +17,6 @@ const seedData = async () => {
     await User.deleteMany();
     await Menu.deleteMany();
 
-    // 4. Buat menu baru
-    console.log("🍔 Membuat menu...");
-    const menus = [
-      { name: "Nasi Goreng", price: 15000, category: "food" },
-      { name: "Mie Goreng", price: 12000, category: "food" },
-      { name: "Es Teh Manis", price: 5000, category: "drink" },
-      { name: "Es Jeruk", price: 7000, category: "drink" }
-    ];
-
-    await Menu.insertMany(menus);
-
-    console.log("✅ Seed data berhasil dimasukkan!");
     process.exit();
   } catch (error) {
     console.error("❌ Error seeding data:", error);

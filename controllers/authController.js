@@ -75,7 +75,7 @@ export const register = async (req, res) => {
     res.cookie("token", token, {
       httpOnly: true,
       secure: false,
-      sameSite: "lax",
+      sameSite: "none",
       maxAge: 24 * 60 * 60 * 1000
     });
 
@@ -94,6 +94,21 @@ export const register = async (req, res) => {
   }
 };
 
+export const logout = (req, res) => {
+  try {
+    res.cookie("token", "", {
+      httpOnly: true,
+      secure: false,
+      sameSite: "none",
+      expires: new Date(0)
+    });
+
+    return res.json({ message: "Logged out" });
+
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
 
 export const me = async (req, res) => {
   try {
@@ -122,21 +137,5 @@ export const me = async (req, res) => {
 
   } catch (err) {
     res.status(401).json({ message: "Invalid or expired token" });
-  }
-};
-
-export const logout = (req, res) => {
-  try {
-    res.cookie("token", "", {
-      httpOnly: true,
-      secure: false,
-      sameSite: "lax",
-      expires: new Date(0)
-    });
-
-    return res.json({ message: "Logged out" });
-
-  } catch (err) {
-    res.status(500).json({ message: err.message });
   }
 };

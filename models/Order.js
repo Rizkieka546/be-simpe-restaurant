@@ -11,15 +11,43 @@ const orderItemSchema = new mongoose.Schema({
 
 const orderSchema = new mongoose.Schema({
   orderNumber: { type: String, required: true, unique: true },
-  orderType: { type: String, enum: ['dine-in','takeaway','delivery'], required: true },
+  orderType: { type: String, enum: ['dine-in', 'takeaway', 'delivery'], required: true },
   tableNumber: { type: String, default: null },
   customerName: { type: String, default: null },
+
   items: [orderItemSchema],
   total: { type: Number, required: true },
-  status: { type: String, enum: ['pending','preparing','ready','completed'], default: 'pending' },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  paidAt: { type: Date },
-}, { timestamps: true });
+
+  // Status alur pesanan
+  status: { 
+    type: String, 
+    enum: ['pending', 'preparing', 'ready', 'completed'],
+    default: 'pending' 
+  },
+
+  // Pembayaran
+  paymentMethod: { 
+    type: String, 
+    enum: ['cash', 'qris', 'transfer'],
+    default: null 
+  },
+  paymentStatus: { 
+    type: String, 
+    enum: ['unpaid', 'paid', 'refunded'],
+    default: 'unpaid' 
+  },
+  paidAt: { type: Date, default: null },
+
+  // Cancel / Void
+  isCancelled: { type: Boolean, default: false },
+  cancelReason: { type: String, default: null },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  cancelledAt: { type: Date, default: null },
+
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+}, 
+{ timestamps: true });
+
 
 const Order = mongoose.model('Order', orderSchema);
 export default Order;
